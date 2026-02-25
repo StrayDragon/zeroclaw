@@ -52,6 +52,8 @@ pub mod schema;
 pub mod screenshot;
 pub mod shell;
 pub mod traits;
+#[cfg(feature = "tool-vibe-kanban")]
+pub mod vibe_kanban;
 pub mod web_fetch;
 pub mod web_search_tool;
 
@@ -94,6 +96,8 @@ pub use shell::ShellTool;
 pub use traits::Tool;
 #[allow(unused_imports)]
 pub use traits::{ToolResult, ToolSpec};
+#[cfg(feature = "tool-vibe-kanban")]
+pub use vibe_kanban::VibeKanbanTool;
 pub use web_fetch::WebFetchTool;
 pub use web_search_tool::WebSearchTool;
 
@@ -343,6 +347,14 @@ pub fn all_tools_with_runtime(
         .with_parent_tools(parent_tools)
         .with_multimodal_config(root_config.multimodal.clone());
         tool_arcs.push(Arc::new(delegate_tool));
+    }
+
+    #[cfg(feature = "tool-vibe-kanban")]
+    if root_config.vibe_kanban.enabled {
+        tool_arcs.push(Arc::new(VibeKanbanTool::new(
+            security.clone(),
+            root_config.vibe_kanban.clone(),
+        )));
     }
 
     boxed_registry_from_arcs(tool_arcs)

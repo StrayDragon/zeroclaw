@@ -250,6 +250,35 @@ Lưu ý:
 - Mặc định từ chối tất cả: nếu `allowed_domains` rỗng, mọi yêu cầu HTTP bị từ chối.
 - Dùng khớp tên miền chính xác hoặc subdomain (ví dụ `"api.example.com"`, `"example.com"`).
 
+## `[vibe_kanban]`
+
+Tích hợp Vibe Kanban qua MCP (tool tùy chọn).
+
+| Khóa | Mặc định | Mục đích |
+|---|---|---|
+| `enabled` | `false` | Bật tool `vibe_kanban` |
+| `command` | `cargo` | Lệnh dùng để khởi động MCP task server |
+| `args` | `["run","-q","-p","server","--bin","mcp_task_server"]` | Tham số truyền vào `command` |
+| `cwd` | chưa đặt | Thư mục làm việc cho tiến trình MCP server (khuyên dùng khi `command = "cargo"`) |
+| `backend_url` | chưa đặt | Base URL backend tùy chọn (truyền qua `VIBE_BACKEND_URL`) |
+| `timeout_secs` | `30` | Timeout mỗi thao tác (giây) |
+
+Lưu ý:
+
+- Cần build ZeroClaw với `--features tool-vibe-kanban`.
+- Khuyến nghị: chạy Vibe Kanban riêng; ZeroClaw sẽ spawn MCP server và gọi tool qua stdio.
+
+Ví dụ:
+
+```toml
+[vibe_kanban]
+enabled = true
+command = "cargo"
+args = ["run", "-q", "-p", "server", "--bin", "mcp_task_server"]
+cwd = "../vibe-kanban"
+timeout_secs = 30
+```
+
 ## `[gateway]`
 
 | Khóa | Mặc định | Mục đích |
@@ -273,10 +302,13 @@ Lưu ý:
 | `block_high_risk_commands` | `true` | Chặn cứng lệnh rủi ro cao |
 | `auto_approve` | `[]` | Thao tác tool luôn được tự động phê duyệt |
 | `always_ask` | `[]` | Thao tác tool luôn yêu cầu phê duyệt |
+| `non_cli_excluded_tools` | `[]` | Các tool bị ẩn và chặn trên kênh không phải CLI |
+| `non_cli_allowed_tools` | `[]` | Allowlist tool cho kênh không phải CLI (nếu không rỗng, chỉ các tool này được expose/thực thi; denylist vẫn áp dụng) |
 
 Lưu ý:
 
 - `level = "full"` bỏ qua phê duyệt rủi ro trung bình cho shell execution, nhưng vẫn áp dụng guardrail đã cấu hình.
+- Với kênh không phải CLI, `non_cli_allowed_tools` là allowlist nghiêm ngặt (dùng `["*"]` để cho phép tất cả). `non_cli_excluded_tools` vẫn áp dụng sau đó (deny thắng).
 - Phân tích toán tử/dấu phân cách shell nhận biết dấu ngoặc kép. Ký tự như `;` trong đối số được trích dẫn được xử lý là ký tự, không phải dấu phân cách lệnh.
 - Toán tử chuỗi shell không trích dẫn vẫn được kiểm tra bởi policy (`;`, `|`, `&&`, `||`, chạy nền và chuyển hướng).
 

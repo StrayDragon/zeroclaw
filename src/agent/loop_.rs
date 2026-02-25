@@ -387,7 +387,7 @@ fn parse_tool_call_value(value: &serde_json::Value) -> Option<ParsedToolCall> {
             return Some(ParsedToolCall {
                 name,
                 arguments,
-                tool_call_id: tool_call_id,
+                tool_call_id,
             });
         }
     }
@@ -409,7 +409,7 @@ fn parse_tool_call_value(value: &serde_json::Value) -> Option<ParsedToolCall> {
     Some(ParsedToolCall {
         name,
         arguments,
-        tool_call_id: tool_call_id,
+        tool_call_id,
     })
 }
 
@@ -1891,6 +1891,7 @@ pub(crate) async fn agent_turn(
         None,
         None,
         &[],
+        &[],
     )
     .await
 }
@@ -1898,6 +1899,7 @@ pub(crate) async fn agent_turn(
 async fn execute_one_tool(
     call_name: &str,
     call_arguments: serde_json::Value,
+    allowed_tool_names: &HashSet<String>,
     tools_registry: &[Box<dyn Tool>],
     observer: &dyn Observer,
     cancellation_token: Option<&CancellationToken>,
@@ -1906,6 +1908,22 @@ async fn execute_one_tool(
         tool: call_name.to_string(),
     });
     let start = Instant::now();
+
+    if !allowed_tool_names.contains(call_name) {
+        let reason = format!("Blocked tool: {call_name} (not allowed)");
+        let duration = start.elapsed();
+        observer.record_event(&ObserverEvent::ToolCall {
+            tool: call_name.to_string(),
+            duration,
+            success: false,
+        });
+        return Ok(ToolExecutionOutcome {
+            output: reason.clone(),
+            success: false,
+            error_reason: Some(scrub_credentials(&reason)),
+            duration,
+        });
+    }
 
     let Some(tool) = find_tool(tools_registry, call_name) else {
         let reason = format!("Unknown tool: {call_name}");
@@ -2004,6 +2022,7 @@ fn should_execute_tools_in_parallel(
 
 async fn execute_tools_parallel(
     tool_calls: &[ParsedToolCall],
+    allowed_tool_names: &HashSet<String>,
     tools_registry: &[Box<dyn Tool>],
     observer: &dyn Observer,
     cancellation_token: Option<&CancellationToken>,
@@ -2014,6 +2033,7 @@ async fn execute_tools_parallel(
             execute_one_tool(
                 &call.name,
                 call.arguments.clone(),
+                allowed_tool_names,
                 tools_registry,
                 observer,
                 cancellation_token,
@@ -2027,6 +2047,7 @@ async fn execute_tools_parallel(
 
 async fn execute_tools_sequential(
     tool_calls: &[ParsedToolCall],
+    allowed_tool_names: &HashSet<String>,
     tools_registry: &[Box<dyn Tool>],
     observer: &dyn Observer,
     cancellation_token: Option<&CancellationToken>,
@@ -2038,6 +2059,7 @@ async fn execute_tools_sequential(
             execute_one_tool(
                 &call.name,
                 call.arguments.clone(),
+                allowed_tool_names,
                 tools_registry,
                 observer,
                 cancellation_token,
@@ -2081,6 +2103,7 @@ pub(crate) async fn run_tool_call_loop(
     on_delta: Option<tokio::sync::mpsc::Sender<String>>,
     hooks: Option<&crate::hooks::HookRunner>,
     excluded_tools: &[String],
+    allowed_tools: &[String],
 ) -> Result<String> {
     let max_iterations = if max_tool_iterations == 0 {
         DEFAULT_MAX_TOOL_ITERATIONS
@@ -2088,11 +2111,23 @@ pub(crate) async fn run_tool_call_loop(
         max_tool_iterations
     };
 
+    let allowlist_enabled = !allowed_tools.is_empty();
     let tool_specs: Vec<crate::tools::ToolSpec> = tools_registry
         .iter()
+        .filter(|tool| {
+            if allowlist_enabled {
+                allowed_tools
+                    .iter()
+                    .any(|allowed| allowed == "*" || allowed == tool.name())
+            } else {
+                true
+            }
+        })
         .filter(|tool| !excluded_tools.iter().any(|ex| ex == tool.name()))
         .map(|tool| tool.spec())
         .collect();
+    let allowed_tool_names: HashSet<String> =
+        tool_specs.iter().map(|spec| spec.name.clone()).collect();
     let use_native_tools = provider.supports_native_tools() && !tool_specs.is_empty();
     let turn_id = Uuid::new_v4().to_string();
     let mut seen_tool_signatures: HashSet<(String, String)> = HashSet::new();
@@ -2562,6 +2597,7 @@ pub(crate) async fn run_tool_call_loop(
         let executed_outcomes = if allow_parallel_execution && executable_calls.len() > 1 {
             execute_tools_parallel(
                 &executable_calls,
+                &allowed_tool_names,
                 tools_registry,
                 observer,
                 cancellation_token.as_ref(),
@@ -2570,6 +2606,7 @@ pub(crate) async fn run_tool_call_loop(
         } else {
             execute_tools_sequential(
                 &executable_calls,
+                &allowed_tool_names,
                 tools_registry,
                 observer,
                 cancellation_token.as_ref(),
@@ -3037,6 +3074,7 @@ pub async fn run(
             None,
             None,
             &[],
+            &[],
         )
         .await?;
         final_output = response.clone();
@@ -3158,6 +3196,7 @@ pub async fn run(
                 None,
                 None,
                 None,
+                &[],
                 &[],
             )
             .await
@@ -3703,6 +3742,7 @@ mod tests {
             None,
             None,
             &[],
+            &[],
         )
         .await
         .expect_err("provider without vision support should fail");
@@ -3749,6 +3789,7 @@ mod tests {
             None,
             None,
             &[],
+            &[],
         )
         .await
         .expect_err("oversized payload must fail");
@@ -3788,6 +3829,7 @@ mod tests {
             None,
             None,
             None,
+            &[],
             &[],
         )
         .await
@@ -3915,6 +3957,7 @@ mod tests {
             None,
             None,
             &[],
+            &[],
         )
         .await
         .expect("parallel execution should complete");
@@ -3984,6 +4027,7 @@ mod tests {
             None,
             None,
             &[],
+            &[],
         )
         .await
         .expect("loop should finish after deduplicating repeated calls");
@@ -4039,6 +4083,7 @@ mod tests {
             None,
             None,
             None,
+            &[],
             &[],
         )
         .await

@@ -970,7 +970,22 @@ fn create_provider_with_url_and_options(
         // ── Primary providers (custom implementations) ───────
         "openrouter" => Ok(Box::new(openrouter::OpenRouterProvider::new(key))),
         "anthropic" => Ok(Box::new(anthropic::AnthropicProvider::new(key))),
-        "openai" => Ok(Box::new(openai::OpenAiProvider::with_base_url(api_url, key))),
+        "openai" => {
+            let env_base_url = std::env::var("OPENAI_BASE_URL")
+                .or_else(|_| std::env::var("OPENAI_API_BASE"))
+                .or_else(|_| std::env::var("OPENAI_API_URL"))
+                .ok();
+            let env_base_url = env_base_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            let base_url = api_url
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .or(env_base_url);
+
+            Ok(Box::new(openai::OpenAiProvider::with_base_url(base_url, key)))
+        }
         // Ollama uses api_url for custom base URL (e.g. remote Ollama instance)
         "ollama" => Ok(Box::new(ollama::OllamaProvider::new_with_reasoning(
             api_url,
@@ -1989,6 +2004,32 @@ mod tests {
     #[test]
     fn factory_openai() {
         assert!(create_provider("openai", Some("provider-test-credential")).is_ok());
+    }
+
+    #[tokio::test]
+    async fn factory_openai_uses_env_base_url_when_api_url_unset() {
+        let _env_lock = env_lock();
+        let server = wiremock::MockServer::start().await;
+        let base_url = format!("{}/v1", server.uri());
+        let _base_guard = EnvGuard::set("OPENAI_BASE_URL", Some(base_url.as_str()));
+        let _api_base_guard = EnvGuard::set("OPENAI_API_BASE", None);
+        let _api_url_guard = EnvGuard::set("OPENAI_API_URL", None);
+
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .and(wiremock::matchers::path("/v1/chat/completions"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "choices": [
+                        { "message": { "content": "ok" } }
+                    ]
+                })),
+            )
+            .mount(&server)
+            .await;
+
+        let provider = create_provider("openai", Some("provider-test-credential")).unwrap();
+        let output = provider.simple_chat("hi", "gpt-test", 0.0).await.unwrap();
+        assert_eq!(output, "ok");
     }
 
     #[test]

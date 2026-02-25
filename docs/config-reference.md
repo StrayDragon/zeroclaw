@@ -312,6 +312,35 @@ Notes:
 - Use exact domain or subdomain matching (e.g. `"api.example.com"`, `"example.com"`), or `"*"` to allow any public domain.
 - Local/private targets are still blocked even when `"*"` is configured.
 
+## `[vibe_kanban]`
+
+Vibe Kanban MCP integration (optional tool).
+
+| Key | Default | Purpose |
+|---|---|---|
+| `enabled` | `false` | Enable the `vibe_kanban` tool |
+| `command` | `cargo` | Command used to start the MCP task server |
+| `args` | `["run","-q","-p","server","--bin","mcp_task_server"]` | Arguments passed to `command` |
+| `cwd` | unset | Working directory for the MCP server process (recommended when `command = "cargo"`) |
+| `backend_url` | unset | Optional backend base URL passed as `VIBE_BACKEND_URL` |
+| `timeout_secs` | `30` | Per-operation timeout (seconds) |
+
+Notes:
+
+- Requires building ZeroClaw with `--features tool-vibe-kanban`.
+- Recommended: build and run Vibe Kanban separately; ZeroClaw spawns the MCP server process and calls tools over stdio.
+
+Example:
+
+```toml
+[vibe_kanban]
+enabled = true
+command = "cargo"
+args = ["run", "-q", "-p", "server", "--bin", "mcp_task_server"]
+cwd = "../vibe-kanban"
+timeout_secs = 30
+```
+
 ## `[gateway]`
 
 | Key | Default | Purpose |
@@ -336,6 +365,8 @@ Notes:
 | `block_high_risk_commands` | `true` | hard block for high-risk commands |
 | `auto_approve` | `[]` | tool operations always auto-approved |
 | `always_ask` | `[]` | tool operations that always require approval |
+| `non_cli_excluded_tools` | `[]` | tools to hide and block for non-CLI channels |
+| `non_cli_allowed_tools` | `[]` | allowlist of tools for non-CLI channels (when non-empty, only these are exposed/executable; deny wins) |
 
 Notes:
 
@@ -343,6 +374,7 @@ Notes:
 - Access outside the workspace requires `allowed_roots`, even when `workspace_only = false`.
 - `allowed_roots` supports absolute paths, `~/...`, and workspace-relative paths.
 - `allowed_commands` entries can be command names (for example, `"git"`), explicit executable paths (for example, `"/usr/bin/antigravity"`), or `"*"` to allow any command name/path (risk gates still apply).
+- For non-CLI channels, `non_cli_allowed_tools` is a strict allowlist (use `["*"]` to allow all). `non_cli_excluded_tools` is applied afterwards (deny wins).
 - Shell separator/operator parsing is quote-aware. Characters like `;` inside quoted arguments are treated as literals, not command separators.
 - Unquoted shell chaining/operators are still enforced by policy checks (`;`, `|`, `&&`, `||`, background chaining, and redirects).
 

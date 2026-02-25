@@ -62,6 +62,12 @@ credential is not reused for fallback providers.
 | `osaurus` | — | Yes | `OSAURUS_API_KEY` (optional; defaults to `"osaurus"`) |
 | `nvidia` | `nvidia-nim`, `build.nvidia.com` | No | `NVIDIA_API_KEY` |
 
+### OpenAI Notes
+
+- Provider ID: `openai`
+- Credential: `OPENAI_API_KEY`
+- Optional base URL override (OpenAI-compatible): set `OPENAI_BASE_URL` (or `OPENAI_API_BASE` / `OPENAI_API_URL`) to your endpoint base URL (typically ends with `/v1`). This is used when `api_url` is not set in `config.toml`.
+
 ### Vercel AI Gateway Notes
 
 - Provider ID: `vercel` (alias: `vercel-ai`)

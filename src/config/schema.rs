@@ -174,6 +174,10 @@ pub struct Config {
     #[serde(default)]
     pub http_request: HttpRequestConfig,
 
+    /// Vibe Kanban MCP tool configuration (`[vibe_kanban]`).
+    #[serde(default)]
+    pub vibe_kanban: VibeKanbanConfig,
+
     /// Multimodal (image) handling configuration (`[multimodal]`).
     #[serde(default)]
     pub multimodal: MultimodalConfig,
@@ -1044,6 +1048,79 @@ fn default_http_max_response_size() -> usize {
 
 fn default_http_timeout_secs() -> u64 {
     30
+}
+
+// ── Vibe Kanban (MCP) tool ──────────────────────────────────────
+
+/// Vibe Kanban MCP tool configuration (`[vibe_kanban]` section).
+///
+/// This tool spawns an MCP server process (typically Vibe Kanban's `mcp_task_server`)
+/// and calls task/project management tools over stdio.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct VibeKanbanConfig {
+    /// Enable the Vibe Kanban MCP tool.
+    #[serde(default)]
+    pub enabled: bool,
+
+    /// Command used to start the MCP task server (e.g. `cargo` or an absolute path to `mcp_task_server`).
+    #[serde(default = "default_vibe_kanban_command")]
+    pub command: String,
+
+    /// Arguments passed to `command`.
+    ///
+    /// Defaults to running Vibe Kanban's Rust MCP server via Cargo:
+    /// `cargo run -q -p server --bin mcp_task_server`.
+    #[serde(default = "default_vibe_kanban_args")]
+    pub args: Vec<String>,
+
+    /// Optional working directory for the MCP server process.
+    ///
+    /// Required when `command = "cargo"` unless you start ZeroClaw from the Vibe Kanban repository root.
+    #[serde(default)]
+    pub cwd: Option<String>,
+
+    /// Optional backend base URL for the Vibe Kanban server.
+    ///
+    /// When set, ZeroClaw passes it to the MCP process as `VIBE_BACKEND_URL`.
+    /// When unset, the MCP server may auto-discover the backend (e.g. via a port file).
+    #[serde(default)]
+    pub backend_url: Option<String>,
+
+    /// Timeout in seconds for a single MCP tool call (default: 30).
+    #[serde(default = "default_vibe_kanban_timeout_secs")]
+    pub timeout_secs: u64,
+}
+
+fn default_vibe_kanban_command() -> String {
+    "cargo".into()
+}
+
+fn default_vibe_kanban_args() -> Vec<String> {
+    vec![
+        "run".into(),
+        "-q".into(),
+        "-p".into(),
+        "server".into(),
+        "--bin".into(),
+        "mcp_task_server".into(),
+    ]
+}
+
+fn default_vibe_kanban_timeout_secs() -> u64 {
+    30
+}
+
+impl Default for VibeKanbanConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            command: default_vibe_kanban_command(),
+            args: default_vibe_kanban_args(),
+            cwd: None,
+            backend_url: None,
+            timeout_secs: default_vibe_kanban_timeout_secs(),
+        }
+    }
 }
 
 // ── Web fetch ────────────────────────────────────────────────────
@@ -2011,6 +2088,14 @@ pub struct AutonomyConfig {
     /// model in tool specs.
     #[serde(default)]
     pub non_cli_excluded_tools: Vec<String>,
+
+    /// Allowlist of tool names for non-CLI channels (e.g. Telegram, Discord, Feishu).
+    ///
+    /// When non-empty, non-CLI channels will expose and execute **only** the
+    /// tools listed here. The `non_cli_excluded_tools` denylist is still
+    /// applied afterwards (deny wins).
+    #[serde(default)]
+    pub non_cli_allowed_tools: Vec<String>,
 }
 
 fn default_auto_approve() -> Vec<String> {
@@ -2079,6 +2164,7 @@ impl Default for AutonomyConfig {
             always_ask: default_always_ask(),
             allowed_roots: Vec::new(),
             non_cli_excluded_tools: Vec::new(),
+            non_cli_allowed_tools: Vec::new(),
         }
     }
 }
@@ -3218,6 +3304,10 @@ pub struct FeishuConfig {
     /// Allowed user IDs or union IDs (empty = deny all, "*" = allow all)
     #[serde(default)]
     pub allowed_users: Vec<String>,
+    /// When true, only respond to messages that @-mention the bot in groups.
+    /// Direct messages are always processed.
+    #[serde(default)]
+    pub mention_only: bool,
     /// Event receive mode: "websocket" (default) or "webhook"
     #[serde(default)]
     pub receive_mode: LarkReceiveMode,
@@ -3617,6 +3707,7 @@ impl Default for Config {
             secrets: SecretsConfig::default(),
             browser: BrowserConfig::default(),
             http_request: HttpRequestConfig::default(),
+            vibe_kanban: VibeKanbanConfig::default(),
             multimodal: MultimodalConfig::default(),
             web_fetch: WebFetchConfig::default(),
             web_search: WebSearchConfig::default(),
@@ -5090,6 +5181,7 @@ default_temperature = 0.7
                 always_ask: vec![],
                 allowed_roots: vec![],
                 non_cli_excluded_tools: vec![],
+                non_cli_allowed_tools: vec![],
             },
             security: SecurityConfig::default(),
             runtime: RuntimeConfig {
@@ -5149,6 +5241,7 @@ default_temperature = 0.7
             secrets: SecretsConfig::default(),
             browser: BrowserConfig::default(),
             http_request: HttpRequestConfig::default(),
+            vibe_kanban: VibeKanbanConfig::default(),
             multimodal: MultimodalConfig::default(),
             web_fetch: WebFetchConfig::default(),
             web_search: WebSearchConfig::default(),
@@ -5331,6 +5424,7 @@ tool_dispatcher = "xml"
             secrets: SecretsConfig::default(),
             browser: BrowserConfig::default(),
             http_request: HttpRequestConfig::default(),
+            vibe_kanban: VibeKanbanConfig::default(),
             multimodal: MultimodalConfig::default(),
             web_fetch: WebFetchConfig::default(),
             web_search: WebSearchConfig::default(),
@@ -7385,6 +7479,7 @@ default_model = "legacy-model"
             encrypt_key: Some("encrypt_key".into()),
             verification_token: Some("verify_token".into()),
             allowed_users: vec!["user_123".into(), "user_456".into()],
+            mention_only: false,
             receive_mode: LarkReceiveMode::Websocket,
             port: None,
         };
@@ -7405,6 +7500,7 @@ default_model = "legacy-model"
             encrypt_key: Some("encrypt_key".into()),
             verification_token: Some("verify_token".into()),
             allowed_users: vec!["*".into()],
+            mention_only: false,
             receive_mode: LarkReceiveMode::Webhook,
             port: Some(9898),
         };
@@ -7423,6 +7519,7 @@ default_model = "legacy-model"
         assert!(parsed.encrypt_key.is_none());
         assert!(parsed.verification_token.is_none());
         assert!(parsed.allowed_users.is_empty());
+        assert!(!parsed.mention_only);
         assert_eq!(parsed.receive_mode, LarkReceiveMode::Websocket);
         assert!(parsed.port.is_none());
     }
